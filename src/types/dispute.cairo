@@ -15,7 +15,8 @@ pub struct Dispute {
     pub commit_deadline: u64,
     /// Timestamp at which vote reveals must be submitted.
     pub reveal_deadline: u64,
-    /// One of `PHASE_COMMIT`, `PHASE_REVEAL`, `PHASE_SLASH`, or `PHASE_FINALIZED`; see `Evaluation`.
+    /// One of `PHASE_COMMIT`, `PHASE_REVEAL`, `PHASE_SLASH`, or `PHASE_FINALIZED`; see
+    /// `Evaluation`.
     pub phase: u8,
     /// Final trimmed-mean score in the inclusive range -5 through 5; meaningful after finalization.
     pub final_score: i64,

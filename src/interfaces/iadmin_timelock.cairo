@@ -60,14 +60,10 @@ pub trait IAdminTimelock<TContractState> {
     fn propose_set_governance_admin(ref self: TContractState, new_admin: ContractAddress);
     fn execute_set_governance_admin(ref self: TContractState);
 
-    fn propose_set_conviction_token_admin(
-        ref self: TContractState, new_admin: ContractAddress,
-    );
+    fn propose_set_conviction_token_admin(ref self: TContractState, new_admin: ContractAddress);
     fn execute_set_conviction_token_admin(ref self: TContractState);
 
-    fn propose_set_governance_selection(
-        ref self: TContractState, selection: ContractAddress,
-    );
+    fn propose_set_governance_selection(ref self: TContractState, selection: ContractAddress);
     fn execute_set_governance_selection(ref self: TContractState);
 
     fn propose_set_conviction_token_modules(

@@ -35,9 +35,7 @@ pub mod Selection {
     use crate::interfaces::iselection::ISelection;
     use crate::interfaces::iupgradeable_module::IUpgradeableModule;
     use crate::types::*;
-    use crate::utils::{
-        derive_draw_random, governance_tokens_for_score, isqrt, lowbit, round_scaled, score_to_i64,
-    };
+    use crate::utils::{derive_draw_random, governance_tokens_for_score, lowbit, score_to_i64};
 
     component!(path: SRC5Component, storage: src5, event: SRC5Event);
     component!(
@@ -340,10 +338,7 @@ pub mod Selection {
             // lifetime cap: finalized participations are never freed, so the
             // combined count bounds all finalized evaluations ever entered
             let finalized_total = self.stake_finalized_count.entry(stake_id).read();
-            assert(
-                finalized_total + current_evals < max_evals,
-                'StakeFinalizedLimitReached',
-            );
+            assert(finalized_total + current_evals < max_evals, 'StakeFinalizedLimitReached');
 
             // reuse a reclaimed Fenwick slot when available; only mint a new
             // slot from next_index when none is free (capacity-bounded)
@@ -388,9 +383,9 @@ pub mod Selection {
             let mut e = self.evaluations.entry(evaluation_id).read();
             assert(
                 e.phase == PHASE_APPLYING
-                || e.phase == PHASE_COMMIT
-                || e.phase == PHASE_DISMISSED
-                || e.phase == PHASE_FINALIZED,
+                    || e.phase == PHASE_COMMIT
+                    || e.phase == PHASE_DISMISSED
+                    || e.phase == PHASE_FINALIZED,
                 'WrongPhaseForRemoval',
             );
 
@@ -403,8 +398,7 @@ pub mod Selection {
 
             if e.phase == PHASE_COMMIT {
                 assert(
-                    !self.evaluation_is_drawn.entry((evaluation_id, stake_id)).read(),
-                    'StakeDrawn',
+                    !self.evaluation_is_drawn.entry((evaluation_id, stake_id)).read(), 'StakeDrawn',
                 );
             }
 
@@ -431,7 +425,10 @@ pub mod Selection {
 
             let last_idx = applied_count - 1;
             if slot != last_idx {
-                let last_sid = self.evaluation_applied_stakes.entry((evaluation_id, last_idx)).read();
+                let last_sid = self
+                    .evaluation_applied_stakes
+                    .entry((evaluation_id, last_idx))
+                    .read();
                 self.evaluation_applied_stakes.entry((evaluation_id, slot)).write(last_sid);
                 // keep the moved stake's slot map entry in sync with its new position
                 self.evaluation_applied_slot.entry((evaluation_id, last_sid)).write(slot);
@@ -540,8 +537,7 @@ pub mod Selection {
                 e.slash_deadline = now + self.slashing_duration.read();
                 self.evaluations.entry(evaluation_id).write(e);
                 self.emit(EvaluationAdvanced { evaluation_id, phase: PHASE_SLASH });
-            } else if e.phase == PHASE_SLASH {
-                //_past the slash window finalization is permitted; nothing to advance
+            } else if e.phase == PHASE_SLASH { //_past the slash window finalization is permitted; nothing to advance
             }
             self.reentrancyguard.end();
         }
@@ -660,12 +656,7 @@ pub mod Selection {
 
             if e.bond_amount > 0 && requester.is_non_zero() {
                 self._token().release(requester, e.bond_amount);
-                self
-                    .emit(
-                        BondRefunded {
-                            evaluation_id, requester, amount: e.bond_amount,
-                        },
-                    );
+                self.emit(BondRefunded { evaluation_id, requester, amount: e.bond_amount });
             }
 
             self.emit(EvaluationCancelled { evaluation_id, requester });
@@ -683,10 +674,7 @@ pub mod Selection {
 
             let stake = self.stakes.entry(stake_id).read();
             assert(stake.owner == caller, 'NotStakeOwner');
-            assert(
-                self._is_stake_drawn(evaluation_id, stake_id),
-                'NotDrawnStake',
-            );
+            assert(self._is_stake_drawn(evaluation_id, stake_id), 'NotDrawnStake');
             assert(
                 !self.evaluation_committed.entry((evaluation_id, stake_id)).read(),
                 'AlreadyCommitted',
@@ -711,18 +699,14 @@ pub mod Selection {
 
             let stake = self.stakes.entry(stake_id).read();
             assert(stake.owner == caller, 'NotStakeOwner');
-            assert(
-                self._is_stake_drawn(evaluation_id, stake_id),
-                'NotDrawnStake',
-            );
+            assert(self._is_stake_drawn(evaluation_id, stake_id), 'NotDrawnStake');
             assert(self.evaluation_committed.entry((evaluation_id, stake_id)).read(), 'NoCommit');
             assert(
                 !self.evaluation_revealed.entry((evaluation_id, stake_id)).read(),
                 'AlreadyRevealed',
             );
 
-            let computed = self
-                ._compute_commit_hash(evaluation_id, stake_id, caller, score, salt);
+            let computed = self._compute_commit_hash(evaluation_id, stake_id, caller, score, salt);
             let stored = self.evaluation_commit.entry((evaluation_id, stake_id)).read();
             assert(computed == stored, 'HashMismatch');
 
@@ -737,9 +721,7 @@ pub mod Selection {
             self.reentrancyguard.start();
             let e = self.evaluations.entry(evaluation_id).read();
             assert(
-                e.phase == PHASE_REVEAL
-                || e.phase == PHASE_SLASH
-                || e.phase == PHASE_FINALIZED,
+                e.phase == PHASE_REVEAL || e.phase == PHASE_SLASH || e.phase == PHASE_FINALIZED,
                 'WrongPhaseForSlash',
             );
             assert(e.reveal_deadline != 0, 'RevealNotStarted');
@@ -842,17 +824,69 @@ pub mod Selection {
             let mut final_score: i64 = 0;
 
             running += w_neg5;
-            if running >= half { final_score = -5; }
-            if running < half { running += w_neg4; if running >= half { final_score = -4; } }
-            if running < half { running += w_neg3; if running >= half { final_score = -3; } }
-            if running < half { running += w_neg2; if running >= half { final_score = -2; } }
-            if running < half { running += w_neg1; if running >= half { final_score = -1; } }
-            if running < half { running += w_zero; if running >= half { final_score = 0; } }
-            if running < half { running += w_pos1; if running >= half { final_score = 1; } }
-            if running < half { running += w_pos2; if running >= half { final_score = 2; } }
-            if running < half { running += w_pos3; if running >= half { final_score = 3; } }
-            if running < half { running += w_pos4; if running >= half { final_score = 4; } }
-            if running < half { running += w_pos5; if running >= half { final_score = 5; } }
+            if running >= half {
+                final_score = -5;
+            }
+            if running < half {
+                running += w_neg4;
+                if running >= half {
+                    final_score = -4;
+                }
+            }
+            if running < half {
+                running += w_neg3;
+                if running >= half {
+                    final_score = -3;
+                }
+            }
+            if running < half {
+                running += w_neg2;
+                if running >= half {
+                    final_score = -2;
+                }
+            }
+            if running < half {
+                running += w_neg1;
+                if running >= half {
+                    final_score = -1;
+                }
+            }
+            if running < half {
+                running += w_zero;
+                if running >= half {
+                    final_score = 0;
+                }
+            }
+            if running < half {
+                running += w_pos1;
+                if running >= half {
+                    final_score = 1;
+                }
+            }
+            if running < half {
+                running += w_pos2;
+                if running >= half {
+                    final_score = 2;
+                }
+            }
+            if running < half {
+                running += w_pos3;
+                if running >= half {
+                    final_score = 3;
+                }
+            }
+            if running < half {
+                running += w_pos4;
+                if running >= half {
+                    final_score = 4;
+                }
+            }
+            if running < half {
+                running += w_pos5;
+                if running >= half {
+                    final_score = 5;
+                }
+            }
 
             e.final_score = final_score;
             e.final_score_set = true;
@@ -1036,7 +1070,9 @@ pub mod Selection {
             self
                 .emit(
                     GovernanceTokensMinted {
-                        evaluation_id, candidate: e.candidate, amount: mint_amount,
+                        evaluation_id,
+                        candidate: e.candidate,
+                        amount: mint_amount,
                         final_score: e.final_score,
                     },
                 );
@@ -1534,8 +1570,12 @@ pub mod Selection {
         /// reveal time, so a copied commitment cannot be redeemed by another
         /// juror or another stake.
         fn _compute_commit_hash(
-            self: @ContractState, evaluation_id: u256, stake_id: u256, caller: ContractAddress,
-            score: i8, salt: felt252,
+            self: @ContractState,
+            evaluation_id: u256,
+            stake_id: u256,
+            caller: ContractAddress,
+            score: i8,
+            salt: felt252,
         ) -> felt252 {
             let mut input: Array<felt252> = ArrayTrait::new();
             input.append(evaluation_id.try_into().unwrap());
@@ -1551,10 +1591,7 @@ pub mod Selection {
         /// finalized-evaluation pull, so an unrevealed juror can never exit
         /// without paying the slash.
         fn _slash_stake(ref self: ContractState, evaluation_id: u256, stake_id: u256) {
-            assert(
-                self._is_stake_drawn(evaluation_id, stake_id),
-                'NotDrawnStake',
-            );
+            assert(self._is_stake_drawn(evaluation_id, stake_id), 'NotDrawnStake');
             assert(!self.evaluation_revealed.entry((evaluation_id, stake_id)).read(), 'DidReveal');
             assert(
                 !self.evaluation_slashed.entry((evaluation_id, stake_id)).read(), 'AlreadySlashed',

@@ -914,11 +914,7 @@ pub mod AdminTimelock {
             self
                 .pending_changes
                 .entry((self.selection.read(), PARAM_SET_ADMIN))
-                .write(PendingChange {
-                    new_value: new_admin_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: new_admin_u256, effective_at, exists: true });
             self
                 .emit(
                     ChangeProposed {
@@ -946,11 +942,7 @@ pub mod AdminTimelock {
             ISelectionDispatcher { contract_address: target }.execute_set_admin(new_admin);
             self
                 .emit(
-                    ChangeExecuted {
-                        target,
-                        param_key: PARAM_SET_ADMIN,
-                        new_value: pc.new_value,
-                    },
+                    ChangeExecuted { target, param_key: PARAM_SET_ADMIN, new_value: pc.new_value },
                 );
             self.reentrancyguard.end();
         }
@@ -966,11 +958,7 @@ pub mod AdminTimelock {
             self
                 .pending_changes
                 .entry((self.governance.read(), PARAM_SET_GOVERNANCE_ADMIN))
-                .write(PendingChange {
-                    new_value: new_admin_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: new_admin_u256, effective_at, exists: true });
             self
                 .emit(
                     ChangeProposed {
@@ -999,9 +987,7 @@ pub mod AdminTimelock {
             self
                 .emit(
                     ChangeExecuted {
-                        target,
-                        param_key: PARAM_SET_GOVERNANCE_ADMIN,
-                        new_value: pc.new_value,
+                        target, param_key: PARAM_SET_GOVERNANCE_ADMIN, new_value: pc.new_value,
                     },
                 );
             self.reentrancyguard.end();
@@ -1009,9 +995,7 @@ pub mod AdminTimelock {
 
         // ---- admin roster: ConvictionToken admin change via timelock ----
 
-        fn propose_set_conviction_token_admin(
-            ref self: ContractState, new_admin: ContractAddress,
-        ) {
+        fn propose_set_conviction_token_admin(ref self: ContractState, new_admin: ContractAddress) {
             self.accesscontrol.assert_only_role(DEFAULT_ADMIN_ROLE);
             assert(new_admin.is_non_zero(), 'ZeroAddress');
             let effective_at = get_block_timestamp() + TIMELOCK_DURATION;
@@ -1020,11 +1004,7 @@ pub mod AdminTimelock {
             self
                 .pending_changes
                 .entry((self.token.read(), PARAM_SET_CONVICTION_TOKEN_ADMIN))
-                .write(PendingChange {
-                    new_value: new_admin_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: new_admin_u256, effective_at, exists: true });
             self
                 .emit(
                     ChangeProposed {
@@ -1040,10 +1020,7 @@ pub mod AdminTimelock {
             self.reentrancyguard.start();
             self.accesscontrol.assert_only_role(DEFAULT_ADMIN_ROLE);
             let target = self.token.read();
-            let pc = self
-                .pending_changes
-                .entry((target, PARAM_SET_CONVICTION_TOKEN_ADMIN))
-                .read();
+            let pc = self.pending_changes.entry((target, PARAM_SET_CONVICTION_TOKEN_ADMIN)).read();
             assert(pc.exists, 'NoPendingChange');
             assert(get_block_timestamp() >= pc.effective_at, 'TimelockNotElapsed');
             self
@@ -1066,9 +1043,7 @@ pub mod AdminTimelock {
 
         // ---- admin roster: Governance selection module change via timelock ----
 
-        fn propose_set_governance_selection(
-            ref self: ContractState, selection: ContractAddress,
-        ) {
+        fn propose_set_governance_selection(ref self: ContractState, selection: ContractAddress) {
             self.accesscontrol.assert_only_role(DEFAULT_ADMIN_ROLE);
             assert(selection.is_non_zero(), 'ZeroAddress');
             let effective_at = get_block_timestamp() + TIMELOCK_DURATION;
@@ -1077,11 +1052,7 @@ pub mod AdminTimelock {
             self
                 .pending_changes
                 .entry((self.governance.read(), PARAM_SET_GOVERNANCE_SELECTION))
-                .write(PendingChange {
-                    new_value: selection_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: selection_u256, effective_at, exists: true });
             self
                 .emit(
                     ChangeProposed {
@@ -1097,10 +1068,7 @@ pub mod AdminTimelock {
             self.reentrancyguard.start();
             self.accesscontrol.assert_only_role(DEFAULT_ADMIN_ROLE);
             let target = self.governance.read();
-            let pc = self
-                .pending_changes
-                .entry((target, PARAM_SET_GOVERNANCE_SELECTION))
-                .read();
+            let pc = self.pending_changes.entry((target, PARAM_SET_GOVERNANCE_SELECTION)).read();
             assert(pc.exists, 'NoPendingChange');
             assert(get_block_timestamp() >= pc.effective_at, 'TimelockNotElapsed');
             self
@@ -1109,14 +1077,11 @@ pub mod AdminTimelock {
                 .write(PendingChange { new_value: 0, effective_at: 0, exists: false });
             let selection_felt: felt252 = pc.new_value.try_into().unwrap();
             let selection: ContractAddress = selection_felt.try_into().unwrap();
-            IGovernanceDispatcher { contract_address: target }
-                .execute_set_selection(selection);
+            IGovernanceDispatcher { contract_address: target }.execute_set_selection(selection);
             self
                 .emit(
                     ChangeExecuted {
-                        target,
-                        param_key: PARAM_SET_GOVERNANCE_SELECTION,
-                        new_value: pc.new_value,
+                        target, param_key: PARAM_SET_GOVERNANCE_SELECTION, new_value: pc.new_value,
                     },
                 );
             self.reentrancyguard.end();
@@ -1138,19 +1103,11 @@ pub mod AdminTimelock {
             self
                 .pending_changes
                 .entry((self.token.read(), PARAM_SET_CONVICTION_TOKEN_SELECTION))
-                .write(PendingChange {
-                    new_value: selection_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: selection_u256, effective_at, exists: true });
             self
                 .pending_changes
                 .entry((self.token.read(), PARAM_SET_CONVICTION_TOKEN_GOVERNANCE))
-                .write(PendingChange {
-                    new_value: governance_u256,
-                    effective_at,
-                    exists: true,
-                });
+                .write(PendingChange { new_value: governance_u256, effective_at, exists: true });
             self
                 .emit(
                     ChangeProposed {

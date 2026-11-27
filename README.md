@@ -38,7 +38,7 @@ The monolithic `stakeholder_governance` package is split into four `#[starknet::
 - **`ConvictionToken`** — the transferable ERC20 plus the escrow custody hub.
   Owns the OZ ERC20, hourly balance decay (`apply_decay`, `batch_apply_decay`, keeper-rewarded), the monthly inflation + burn-recycling budget engine, and every escrowed ERC20 (juror stakes, evaluation bonds, proposal deposits). `Selection` and `Governance` move funds through module-gated `escrow` / `release` / `mint_from_budget` entrypoints only.
 - **`Selection`** — Kleros-style juror layer.
-  Jurors create stake IDs, apply them to evaluation IDs during an applying phase, and are drawn stake-weighted via a per-evaluation Fenwick tree with VRF randomness (Cartridge VRF, mixed with an on-chain block hash so entropy cannot be substituted by an off-chain party). Drawn jurors commit/reveal scores (-5..+5). Non-revealing and incoherent jurors are slashed. Finalization computes a stake-weighted, trimmed mean and, on a positive score, queues a soulbound grant for the evaluated candidate.
+  Jurors create stake IDs, apply them to evaluation IDs during an applying phase, and are drawn stake-weighted via a per-evaluation Fenwick tree with VRF randomness (Cartridge VRF, mixed with an on-chain block hash so entropy cannot be substituted by an off-chain party). Drawn jurors commit/reveal scores (-5..+5). Non-revealing and incoherent jurors are slashed. Finalization computes a **stake-weighted median score** and, on a positive score, queues a soulbound grant for the evaluated candidate.
 - **`Governance`** — voting and funding layer.
   Owns non-transferable, linearly-decaying (over one year) governance-token grants; conviction voting (`weight = isqrt(level × amount)`); funding proposals with frozen O(1) `power_total` accumulators; and execution with deposit refund/slash plus a score-scaled ERC20 reward paid from the inflation budget.
 - **`AdminTimelock`** — the sole admin authority.
@@ -65,7 +65,7 @@ APPLYING (3d) → DRAWING (12h) → COMMIT (3d) → REVEAL (3d) → SLASH (12h) 
 - **Drawing**: Fenwick-tree stake-weighted draw via VRF snapshot; `DEFAULT_MIN_JURORS = 10`; up to `20` deterministic redraw attempts.
 - **Commit/Reveal**: pulled commitments can never be stale-copied (cohort checked at reveal).
 - **Coherence**: |juror score − final_score| ≤ `coherence band` (default 1) ⇒ coherent; incoherent jurors are slashed `3000` bps into the dispute slash pool.
-- **Finalization**: sanitized mean is stored; coherent jurors split the reward pool (slashed funds) or the monthly budget (`DEFAULT_JUROR_REWARD_AMOUNT = 10` tokens each); the requester's bond is returned on a non-negative score and slashed into the pool otherwise; the soulbound grant claim is permissionless and retryable so misconfigured wiring can never brick finalization.
+- **Finalization**: **stake-weighted median score** is stored; coherent jurors split the reward pool (slashed funds) or the monthly budget (`DEFAULT_JUROR_REWARD_AMOUNT = 10` tokens each); the requester's bond is returned on a non-negative score and slashed into the pool otherwise; the soulbound grant claim is permissionless and retryable so misconfigured wiring can never brick finalization.
 
 ## Funding flow (`Governance`)
 
@@ -73,7 +73,7 @@ APPLYING (3d) → DRAWING (12h) → COMMIT (3d) → REVEAL (3d) → SLASH (12h) 
 2. Grant holders create convictions (lock level 1–10) and score proposals -5..+5. Each vote bucket `(proposal, score)` accumulates `isqrt(level × amount)` weight, and `power_total` is bumped O(1).
 3. After the minimum voting period (default 7 days), anyone can execute:
    - `power_total ≥ conviction_threshold` required;
-   - the weighted mean of score buckets becomes the final score (-5..+5);
+   - the **stake-weighted median score** of score buckets becomes the final score (-5..+5);
    - **score ≥ 0**: deposit refunded, and a score-scaled ERC20 reward (`reward_multipliers`) is minted from the budget to the funding wallet;
    - **score < 0**: deposit slashed (event emitted).
 

@@ -15,7 +15,9 @@ use snforge_std::{
     start_cheat_block_timestamp_global, start_cheat_caller_address, start_mock_call,
     stop_cheat_caller_address,
 };
-use stakeholder_governance_modular::constants::{PHASE_COMMIT, PHASE_DISMISSED, PHASE_DRAWING, PHASE_SLASH};
+use stakeholder_governance_modular::constants::{
+    PHASE_COMMIT, PHASE_DISMISSED, PHASE_DRAWING, PHASE_SLASH,
+};
 use stakeholder_governance_modular::interfaces::iadmin_timelock::{
     IAdminTimelockDispatcher, IAdminTimelockDispatcherTrait,
 };
@@ -143,7 +145,8 @@ fn deploy(threshold: u256, reward_multiplier: u256, mini_reward_multiplier: u256
 
     // Wire custody graph
     cheat1(token, admin());
-    IConvictionTokenDispatcher { contract_address: token }.execute_set_modules(selection, governance);
+    IConvictionTokenDispatcher { contract_address: token }
+        .execute_set_modules(selection, governance);
     cheat1(governance, admin());
     IGovernanceDispatcher { contract_address: governance }.execute_set_selection(selection);
 
@@ -158,7 +161,8 @@ fn deploy(threshold: u256, reward_multiplier: u256, mini_reward_multiplier: u256
 
     // Wire custody graph (while deployer is still admin)
     cheat1(token, admin());
-    IConvictionTokenDispatcher { contract_address: token }.execute_set_modules(selection, governance);
+    IConvictionTokenDispatcher { contract_address: token }
+        .execute_set_modules(selection, governance);
     cheat1(governance, admin());
     IGovernanceDispatcher { contract_address: governance }.execute_set_selection(selection);
 
@@ -1080,7 +1084,9 @@ fn test_zero_reveal_refunds_bond() {
     sel_disp(fx).advance_evaluation(dispute_id);
 
     // Advance past reveal deadline -> enter the SLASH phase
-    start_cheat_block_timestamp_global(T0 + APPLY_DURATION + 1 + COMMIT_DURATION + 1 + REVEAL_DURATION + 1);
+    start_cheat_block_timestamp_global(
+        T0 + APPLY_DURATION + 1 + COMMIT_DURATION + 1 + REVEAL_DURATION + 1,
+    );
     sel_disp(fx).advance_evaluation(dispute_id);
 
     // wait out the slash window -> eligible for finalization
@@ -1237,7 +1243,7 @@ fn test_stake_amount_timelocked_change() {
     let atl = atl_disp(fx);
 
     let default_amount = sel.get_stake_amount();
-     assert(default_amount != 0, 'default amount zero');
+    assert(default_amount != 0, 'default amount zero');
 
     start_cheat_block_timestamp_global(T0);
     start_cheat_caller_address(fx.timelock, admin());
@@ -1249,7 +1255,6 @@ fn test_stake_amount_timelocked_change() {
     let new_amount = sel.get_stake_amount();
     let one_u: u256 = ONE;
     assert(new_amount != one_u, 'new amount same old amount');
-
 }
 
 /// Verifies that staking below the new minimum reverts after timelock change.
@@ -1536,7 +1541,15 @@ fn test_finalized_lifetime_cap_blocks_apply() {
     cheat1(fx.token, candidate());
     tok.approve(candidate(), BOND);
     start_cheat_caller_address(fx.selection, candidate());
-    let ts2 = T0 + APPLY_DURATION + 1 + COMMIT_DURATION + 1 + REVEAL_DURATION + 1 + 43_200 + COOLDOWN;
+    let ts2 = T0
+        + APPLY_DURATION
+        + 1
+        + COMMIT_DURATION
+        + 1
+        + REVEAL_DURATION
+        + 1
+        + 43_200
+        + COOLDOWN;
     start_cheat_block_timestamp_global(ts2);
     let dispute_id2 = sel_disp(fx).request_evaluation("evidence again");
 
@@ -1577,7 +1590,15 @@ fn test_restake_with_new_stake_id_succeeds() {
     cheat1(fx.token, candidate());
     tok.approve(candidate(), BOND);
     start_cheat_caller_address(fx.selection, candidate());
-    let ts2 = T0 + APPLY_DURATION + 1 + COMMIT_DURATION + 1 + REVEAL_DURATION + 1 + 43_200 + COOLDOWN;
+    let ts2 = T0
+        + APPLY_DURATION
+        + 1
+        + COMMIT_DURATION
+        + 1
+        + REVEAL_DURATION
+        + 1
+        + 43_200
+        + COOLDOWN;
     start_cheat_block_timestamp_global(ts2);
     let dispute_id2 = sel_disp(fx).request_evaluation("evidence again");
 
