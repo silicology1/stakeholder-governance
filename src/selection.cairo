@@ -760,8 +760,20 @@ pub mod Selection {
             let drawn_count = e.drawn_count;
             let coherence_band: i64 = self.coherence_band.read().try_into().unwrap_or(1);
 
-            let mut sum_weighted: i64 = 0;
-            let mut total_weight: u32 = 0;
+            // Weighted median scoring using stake amounts as weights.
+            // Buckets 0..10 map to scores -5..+5.
+            let mut w_neg5: u256 = 0;
+            let mut w_neg4: u256 = 0;
+            let mut w_neg3: u256 = 0;
+            let mut w_neg2: u256 = 0;
+            let mut w_neg1: u256 = 0;
+            let mut w_zero: u256 = 0;
+            let mut w_pos1: u256 = 0;
+            let mut w_pos2: u256 = 0;
+            let mut w_pos3: u256 = 0;
+            let mut w_pos4: u256 = 0;
+            let mut w_pos5: u256 = 0;
+            let mut total_stake_weight: u256 = 0;
             let mut i: u32 = 0;
             loop {
                 if i >= drawn_count {
@@ -770,14 +782,36 @@ pub mod Selection {
                 let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
                 if self.evaluation_revealed.entry((evaluation_id, stake_id)).read() {
                     let score = self.evaluation_score.entry((evaluation_id, stake_id)).read();
-                    let score_i64 = score_to_i64(score);
-                    sum_weighted += score_i64 * SCALE;
-                    total_weight += 1;
+                    let stake = self.stakes.entry(stake_id).read();
+                    if score == -5 {
+                        w_neg5 += stake.amount;
+                    } else if score == -4 {
+                        w_neg4 += stake.amount;
+                    } else if score == -3 {
+                        w_neg3 += stake.amount;
+                    } else if score == -2 {
+                        w_neg2 += stake.amount;
+                    } else if score == -1 {
+                        w_neg1 += stake.amount;
+                    } else if score == 0 {
+                        w_zero += stake.amount;
+                    } else if score == 1 {
+                        w_pos1 += stake.amount;
+                    } else if score == 2 {
+                        w_pos2 += stake.amount;
+                    } else if score == 3 {
+                        w_pos3 += stake.amount;
+                    } else if score == 4 {
+                        w_pos4 += stake.amount;
+                    } else if score == 5 {
+                        w_pos5 += stake.amount;
+                    }
+                    total_stake_weight += stake.amount;
                 }
                 i += 1;
             }
 
-            if total_weight == 0 {
+            if total_stake_weight == 0 {
                 e.final_score = 0;
                 e.final_score_set = true;
                 e.phase = PHASE_FINALIZED;
@@ -802,63 +836,23 @@ pub mod Selection {
                 return;
             }
 
-            let total_weight_i64: i64 = total_weight.try_into().unwrap_or(0);
-            let mean_scaled: i64 = sum_weighted / total_weight_i64;
+            // Weighted median: walk buckets -5..+5 until cumulative weight >= 50% of total.
+            let half: u256 = (total_stake_weight + 1) / 2;
+            let mut running: u256 = 0;
+            let mut final_score: i64 = 0;
 
-            let mut sum_sq: u64 = 0;
-            i = 0;
-            loop {
-                if i >= drawn_count {
-                    break;
-                }
-                let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
-                if self.evaluation_revealed.entry((evaluation_id, stake_id)).read() {
-                    let score = self.evaluation_score.entry((evaluation_id, stake_id)).read();
-                    let score_i64 = score_to_i64(score);
-                    let diff = score_i64 * SCALE - mean_scaled;
-                    let diff_sq: i64 = diff * diff;
-                    let diff_sq_u64: u64 = diff_sq.try_into().unwrap_or(0);
-                    sum_sq += diff_sq_u64;
-                }
-                i += 1;
-            }
-            let variance_scaled: u64 = sum_sq / total_weight.try_into().unwrap_or(1);
-            let stdev_scaled_u256: u256 = isqrt(variance_scaled.try_into().unwrap_or(0));
-            let stdev_scaled: u64 = stdev_scaled_u256.try_into().unwrap_or(0);
-
-            let mut sum_filtered: i64 = 0;
-            let mut filtered_weight: u32 = 0;
-            i = 0;
-            loop {
-                if i >= drawn_count {
-                    break;
-                }
-                let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
-                if self.evaluation_revealed.entry((evaluation_id, stake_id)).read() {
-                    let score = self.evaluation_score.entry((evaluation_id, stake_id)).read();
-                    let score_i64 = score_to_i64(score);
-                    let diff = score_i64 * SCALE - mean_scaled;
-                    let abs_diff = if diff < 0 {
-                        -diff
-                    } else {
-                        diff
-                    };
-                    let stdev_scaled_i64: i64 = stdev_scaled.try_into().unwrap_or(0);
-                    if abs_diff <= stdev_scaled_i64 {
-                        sum_filtered += score_i64 * SCALE;
-                        filtered_weight += 1;
-                    }
-                }
-                i += 1;
-            }
-
-            let final_mean_scaled: i64 = if filtered_weight > 0 {
-                let fw_i64: i64 = filtered_weight.try_into().unwrap_or(0);
-                sum_filtered / fw_i64
-            } else {
-                mean_scaled
-            };
-            let final_score: i64 = round_scaled(final_mean_scaled);
+            running += w_neg5;
+            if running >= half { final_score = -5; }
+            if running < half { running += w_neg4; if running >= half { final_score = -4; } }
+            if running < half { running += w_neg3; if running >= half { final_score = -3; } }
+            if running < half { running += w_neg2; if running >= half { final_score = -2; } }
+            if running < half { running += w_neg1; if running >= half { final_score = -1; } }
+            if running < half { running += w_zero; if running >= half { final_score = 0; } }
+            if running < half { running += w_pos1; if running >= half { final_score = 1; } }
+            if running < half { running += w_pos2; if running >= half { final_score = 2; } }
+            if running < half { running += w_pos3; if running >= half { final_score = 3; } }
+            if running < half { running += w_pos4; if running >= half { final_score = 4; } }
+            if running < half { running += w_pos5; if running >= half { final_score = 5; } }
 
             e.final_score = final_score;
             e.final_score_set = true;
