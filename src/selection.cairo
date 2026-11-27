@@ -859,6 +859,7 @@ pub mod Selection {
             e.phase = PHASE_FINALIZED;
 
             let mut total_coherent_weight: u32 = 0;
+            let incoherence_bps: u256 = self.incoherence_slash_bps.read().try_into().unwrap_or(0);
             i = 0;
             loop {
                 if i >= drawn_count {
@@ -876,22 +877,8 @@ pub mod Selection {
                     if diff <= coherence_band {
                         self.evaluation_coherent.entry((evaluation_id, stake_id)).write(true);
                         total_coherent_weight += 1;
-                    }
-                }
-                i += 1;
-            }
-
-            // incoherence slashes and the (possibly) negative-score bond size
-            // the reward pool together, before any snapshot is taken
-            let incoherence_bps: u256 = self.incoherence_slash_bps.read().try_into().unwrap_or(0);
-            i = 0;
-            loop {
-                if i >= drawn_count {
-                    break;
-                }
-                let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
-                if self.evaluation_revealed.entry((evaluation_id, stake_id)).read() {
-                    if !self.evaluation_coherent.entry((evaluation_id, stake_id)).read() {
+                    } else {
+                        self.evaluation_coherent.entry((evaluation_id, stake_id)).write(false);
                         let stake = self.stakes.entry(stake_id).read();
                         let raw_slash = stake.amount * incoherence_bps / BPS_DENOM;
                         let current_stake = self.stakes.entry(stake_id).read().amount;
@@ -937,14 +924,17 @@ pub mod Selection {
             e.reward_pool = e.slash_pool;
             e.reward_from_budget = e.slash_pool == 0;
 
+            // write juror reward shares (needs total_coherent_weight known above)
             let juror_reward_amount = self.juror_reward_amount.read();
-            let total_coherent = total_coherent_weight;
-
             let from_budget: bool = e.reward_from_budget;
             let pool: u256 = e.reward_pool;
-
-            if total_coherent > 0 {
-                let tc_u256: u256 = total_coherent.try_into().unwrap_or(0);
+            if total_coherent_weight > 0 {
+                let tc_u256: u256 = total_coherent_weight.try_into().unwrap_or(0);
+                let share: u256 = if from_budget {
+                    juror_reward_amount / tc_u256
+                } else {
+                    pool / tc_u256
+                };
                 i = 0;
                 loop {
                     if i >= drawn_count {
@@ -952,11 +942,6 @@ pub mod Selection {
                     }
                     let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
                     if self.evaluation_coherent.entry((evaluation_id, stake_id)).read() {
-                        let share: u256 = if from_budget {
-                            juror_reward_amount / tc_u256
-                        } else {
-                            pool / tc_u256
-                        };
                         self.evaluation_juror_reward.entry((evaluation_id, stake_id)).write(share);
                     }
                     i += 1;
