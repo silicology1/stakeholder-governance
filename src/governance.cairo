@@ -652,53 +652,62 @@ pub mod Governance {
             isqrt(level_u256 * amount_u256)
         }
 
+        /// Computes the conviction-weighted median score for a proposal.
+        ///
+        /// Walks the 11 score buckets (-5 .. +5) in ascending order and
+        /// accumulates conviction weight. Returns the score at which the
+        /// cumulative weight first reaches or exceeds half of the total
+        /// conviction weight. This makes the result robust to extreme
+        /// outliers: a single large conviction cannot swing the score past
+        /// the median voter unless it crosses the 50% weight threshold.
         fn _compute_weighted_score(self: @ContractState, proposal_id: u256) -> i64 {
-            let mut weighted_pos: u256 = 0;
-            let mut weighted_neg: u256 = 0;
             let mut total: u256 = 0;
             let mut i: u8 = 0;
             loop {
                 if i > 10 {
                     break;
                 }
-                let cnt = self.proposal_score_counts.entry((proposal_id, i)).read();
-                if i >= 5 {
-                    weighted_pos += cnt * (i - 5).into();
-                } else {
-                    weighted_neg += cnt * (5 - i).into();
-                }
-                total += cnt;
+                total += self.proposal_score_counts.entry((proposal_id, i)).read();
                 i += 1;
             }
 
-            let (is_neg, magnitude): (bool, u256) = if total == 0 {
-                (false, 0)
-            } else if weighted_pos >= weighted_neg {
-                (false, (weighted_pos - weighted_neg) / total)
-            } else {
-                (true, (weighted_neg - weighted_pos) / total)
-            };
-            assert(magnitude <= 5, 'InvalidAvgScore');
-
-            let unsigned_score: i64 = if magnitude == 0 {
-                0
-            } else if magnitude == 1 {
-                1
-            } else if magnitude == 2 {
-                2
-            } else if magnitude == 3 {
-                3
-            } else if magnitude == 4 {
-                4
-            } else {
-                5
-            };
-
-            if is_neg {
-                -unsigned_score
-            } else {
-                unsigned_score
+            if total == 0 {
+                return 0;
             }
+
+            // Half of total weight, rounded up, so that an exact tie still
+            // resolves to a definite bucket.
+            let half: u256 = (total + 1) / 2;
+            let mut running: u256 = 0;
+            i = 0;
+            loop {
+                if i > 10 {
+                    break;
+                }
+                let cnt = self.proposal_score_counts.entry((proposal_id, i)).read();
+                running += cnt;
+                if running >= half {
+                    let score: i64 = match i {
+                        0 => -5,
+                        1 => -4,
+                        2 => -3,
+                        3 => -2,
+                        4 => -1,
+                        5 => 0,
+                        6 => 1,
+                        7 => 2,
+                        8 => 3,
+                        9 => 4,
+                        _ => 5,
+                    };
+                    return score;
+                }
+                i += 1;
+            }
+
+            // Unreachable when total > 0 (cumulative weight must reach
+            // `half` by the final bucket), but kept for type-checking.
+            0
         }
     }
 }
