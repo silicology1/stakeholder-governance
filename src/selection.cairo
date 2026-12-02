@@ -103,6 +103,11 @@ pub mod Selection {
         evaluation_applied_stakes: Map<(u256, u32), u256>,
         evaluation_applied_count: Map<u256, u32>,
         evaluation_applied_slot: Map<(u256, u256), u32>,
+        // Snapshot of stake.amount at apply time, keyed per (evaluation, stake).
+        // Used to subtract the exact applied weight on removal/draw and to size
+        // the finalize median, so slashes that mutate stake.amount never desync
+        // Fenwick leaf weight from the underlying stakes.
+        evaluation_applied_weight: Map<(u256, u256), u256>,
         evaluation_drawn_stakes: Map<(u256, u32), u256>,
         evaluation_draw_index: Map<u256, u32>,
         evaluation_is_drawn: Map<(u256, u256), bool>,
@@ -362,6 +367,7 @@ pub mod Selection {
             self.evaluation_index_to_stake.entry((evaluation_id, fenwick_index)).write(stake_id);
             self.evaluation_applied_stakes.entry((evaluation_id, e.applied_count)).write(stake_id);
             self.evaluation_applied_slot.entry((evaluation_id, stake_id)).write(e.applied_count);
+            self.evaluation_applied_weight.entry((evaluation_id, stake_id)).write(stake.amount);
             e.applied_count += 1;
 
             self.stake_applied_to_eval.entry((stake_id, evaluation_id)).write(true);
@@ -407,11 +413,15 @@ pub mod Selection {
                 .entry((evaluation_id, stake_id))
                 .read();
             if fenwick_index != 0 {
-                self._fenwick_sub_eval(evaluation_id, fenwick_index, stake.amount);
+                let applied_weight = self
+                    .evaluation_applied_weight
+                    .entry((evaluation_id, stake_id))
+                    .read();
+                self._fenwick_sub_eval(evaluation_id, fenwick_index, applied_weight);
                 self.evaluation_stake_to_index.entry((evaluation_id, stake_id)).write(0);
                 self.evaluation_index_to_stake.entry((evaluation_id, fenwick_index)).write(0);
-                // reclaim the leaf slot for future applies (leaf weight is now
-                // zero, so reuse is clean)
+                // reclaim the leaf slot: the exact applied weight was removed, so
+                // the leaf is back to zero and reuse is clean
                 let free_count = self.evaluation_free_count.entry(evaluation_id).read();
                 self.evaluation_free_index.entry((evaluation_id, free_count)).write(fenwick_index);
                 self.evaluation_free_count.entry(evaluation_id).write(free_count + 1);
@@ -537,7 +547,8 @@ pub mod Selection {
                 e.slash_deadline = now + self.slashing_duration.read();
                 self.evaluations.entry(evaluation_id).write(e);
                 self.emit(EvaluationAdvanced { evaluation_id, phase: PHASE_SLASH });
-            } else if e.phase == PHASE_SLASH { //_past the slash window finalization is permitted; nothing to advance
+            } else if e
+                .phase == PHASE_SLASH { //_past the slash window finalization is permitted; nothing to advance
             }
             self.reentrancyguard.end();
         }
@@ -595,10 +606,15 @@ pub mod Selection {
                 let stake = self.stakes.entry(stake_id).read();
                 let owner = stake.owner;
 
-                self._fenwick_sub_eval(evaluation_id, index, stake.amount);
+                let applied_weight = self
+                    .evaluation_applied_weight
+                    .entry((evaluation_id, stake_id))
+                    .read();
+                self._fenwick_sub_eval(evaluation_id, index, applied_weight);
                 self.evaluation_stake_to_index.entry((evaluation_id, stake_id)).write(0);
                 self.evaluation_index_to_stake.entry((evaluation_id, index)).write(0);
-                // reclaim the leaf slot: the drawn stake keeps its applied
+                // reclaim the leaf slot: the exact applied weight was removed, so
+                // the leaf is back to zero; the drawn stake keeps its applied
                 // flag, so any later removal takes the zero-index path and
                 // will not double-push
                 let free_count = self.evaluation_free_count.entry(evaluation_id).read();
@@ -764,31 +780,37 @@ pub mod Selection {
                 let stake_id = self.evaluation_drawn_stakes.entry((evaluation_id, i)).read();
                 if self.evaluation_revealed.entry((evaluation_id, stake_id)).read() {
                     let score = self.evaluation_score.entry((evaluation_id, stake_id)).read();
-                    let stake = self.stakes.entry(stake_id).read();
+                    // Use the weight snapshot taken at apply time so that a slash
+                    // (which mutates stake.amount) cannot desync the median weight
+                    // from the weight the juror was drawn with.
+                    let applied_weight = self
+                        .evaluation_applied_weight
+                        .entry((evaluation_id, stake_id))
+                        .read();
                     if score == -5 {
-                        w_neg5 += stake.amount;
+                        w_neg5 += applied_weight;
                     } else if score == -4 {
-                        w_neg4 += stake.amount;
+                        w_neg4 += applied_weight;
                     } else if score == -3 {
-                        w_neg3 += stake.amount;
+                        w_neg3 += applied_weight;
                     } else if score == -2 {
-                        w_neg2 += stake.amount;
+                        w_neg2 += applied_weight;
                     } else if score == -1 {
-                        w_neg1 += stake.amount;
+                        w_neg1 += applied_weight;
                     } else if score == 0 {
-                        w_zero += stake.amount;
+                        w_zero += applied_weight;
                     } else if score == 1 {
-                        w_pos1 += stake.amount;
+                        w_pos1 += applied_weight;
                     } else if score == 2 {
-                        w_pos2 += stake.amount;
+                        w_pos2 += applied_weight;
                     } else if score == 3 {
-                        w_pos3 += stake.amount;
+                        w_pos3 += applied_weight;
                     } else if score == 4 {
-                        w_pos4 += stake.amount;
+                        w_pos4 += applied_weight;
                     } else if score == 5 {
-                        w_pos5 += stake.amount;
+                        w_pos5 += applied_weight;
                     }
-                    total_stake_weight += stake.amount;
+                    total_stake_weight += applied_weight;
                 }
                 i += 1;
             }
